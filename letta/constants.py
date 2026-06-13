@@ -150,6 +150,21 @@ BASE_VOICE_SLEEPTIME_TOOLS = [
     "finish_rethinking_memory",
 ]
 
+# Tools that can write to core, archival, or user memory. Read-only memory tools
+# are intentionally excluded so recall/search can remain low-friction.
+MEMORY_WRITE_TOOLS = [
+    "archival_memory_insert",
+    "core_memory_append",
+    "core_memory_replace",
+    "memory",
+    "memory_apply_patch",
+    "memory_insert",
+    "memory_replace",
+    "memory_rethink",
+    "rethink_user_memory",
+    "store_memories",
+]
+
 # Multi agent tools
 MULTI_AGENT_TOOLS = ["send_message_to_agent_and_wait_for_reply", "send_message_to_agents_matching_tags", "send_message_to_agent_async"]
 LOCAL_ONLY_MULTI_AGENT_TOOLS = ["send_message_to_agent_async"]

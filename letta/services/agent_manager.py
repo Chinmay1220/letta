@@ -22,6 +22,7 @@ from letta.constants import (
     EXCLUDE_MODEL_KEYWORDS_FROM_BASE_TOOL_RULES,
     FILES_TOOLS,
     INCLUDE_MODEL_KEYWORDS_BASE_TOOL_RULES,
+    MEMORY_WRITE_TOOLS,
     RETRIEVAL_QUERY_DEFAULT_PAGE_SIZE,
     SUBAGENT_ROLE_TAG,
 )
@@ -70,7 +71,7 @@ from letta.schemas.passage import Passage as PydanticPassage
 from letta.schemas.secret import Secret
 from letta.schemas.source import Source as PydanticSource
 from letta.schemas.tool import Tool as PydanticTool
-from letta.schemas.tool_rule import ContinueToolRule, RequiresApprovalToolRule, TerminalToolRule
+from letta.schemas.tool_rule import ContinueToolRule, RequiresApprovalToolRule, TerminalToolRule, ToolRule
 from letta.schemas.user import User as PydanticUser
 from letta.server.db import db_registry
 from letta.services.archive_manager import ArchiveManager
@@ -146,6 +147,23 @@ class AgentManager:
                 return True
 
         return False
+
+    @staticmethod
+    def _add_requires_approval_tool_rules(
+        tool_rules: List[ToolRule],
+        requires_approval: Set[str],
+        tool_names: Set[str],
+        require_approval_for_memory_edits: bool,
+    ) -> List[ToolRule]:
+        requires_approval_tool_names = set(requires_approval)
+        if require_approval_for_memory_edits:
+            requires_approval_tool_names |= tool_names & set(MEMORY_WRITE_TOOLS)
+
+        existing_requires_approval = {rule.tool_name for rule in tool_rules if rule.type == "requires_approval"}
+        for tool_name in sorted(requires_approval_tool_names - existing_requires_approval):
+            tool_rules.append(RequiresApprovalToolRule(tool_name=tool_name))
+
+        return tool_rules
 
     @staticmethod
     def _resolve_tools(session, names: Set[str], ids: Set[str], org_id: str) -> Tuple[Dict[str, str], Dict[str, str]]:
@@ -484,8 +502,12 @@ class AgentManager:
                         elif tn in (BASE_TOOLS + BASE_MEMORY_TOOLS + BASE_MEMORY_TOOLS_V2 + BASE_MEMORY_TOOLS_V3 + BASE_SLEEPTIME_TOOLS):
                             tool_rules.append(ContinueToolRule(tool_name=tn))
 
-                for tool_with_requires_approval in requires_approval:
-                    tool_rules.append(RequiresApprovalToolRule(tool_name=tool_with_requires_approval))
+                tool_rules = self._add_requires_approval_tool_rules(
+                    tool_rules=tool_rules,
+                    requires_approval=set(requires_approval),
+                    tool_names=tool_names,
+                    require_approval_for_memory_edits=agent_create.require_approval_for_memory_edits,
+                )
 
                 if tool_rules:
                     check_supports_structured_output(model=agent_create.llm_config.model, tool_rules=tool_rules)

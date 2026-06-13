@@ -236,6 +236,13 @@ class CreateAgent(BaseModel, validate_assignment=True):  #
     include_base_tool_rules: Optional[bool] = Field(
         None, description="If true, attaches the Letta base tool rules (e.g. deny all tools not explicitly allowed)."
     )
+    require_approval_for_memory_edits: bool = Field(
+        False,
+        description=(
+            "If true, adds approval rules for attached tools that can write to core, archival, or user memory. "
+            "Read-only memory tools such as search remain unaffected."
+        ),
+    )
     include_default_source: bool = Field(  # TODO: get rid of this
         False, description="If true, automatically creates and attaches a default data source for this agent.", deprecated=True
     )

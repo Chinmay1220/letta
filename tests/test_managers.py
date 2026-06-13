@@ -36,6 +36,7 @@ from letta.constants import (
     LETTA_TOOL_SET,
     LOCAL_ONLY_MULTI_AGENT_TOOLS,
     MCP_TOOL_TAG_NAME_PREFIX,
+    MEMORY_WRITE_TOOLS,
     MULTI_AGENT_TOOLS,
 )
 from letta.data_sources.redis_client import NoopAsyncRedisClient, get_redis_client
@@ -83,7 +84,7 @@ from letta.schemas.run import Run as PydanticRun
 from letta.schemas.sandbox_config import E2BSandboxConfig, LocalSandboxConfig, SandboxConfigCreate, SandboxConfigUpdate
 from letta.schemas.source import Source as PydanticSource, SourceUpdate
 from letta.schemas.tool import Tool as PydanticTool, ToolCreate, ToolUpdate
-from letta.schemas.tool_rule import InitToolRule
+from letta.schemas.tool_rule import InitToolRule, RequiresApprovalToolRule
 from letta.schemas.user import User as PydanticUser, UserUpdate
 from letta.server.db import db_registry
 from letta.server.server import SyncServer
@@ -818,6 +819,63 @@ async def test_create_agent_include_base_tools(server: SyncServer, default_user)
     tool_names = [t.name for t in created_agent.tools]
     expected_tools = calculate_base_tools(is_v2=True)
     assert sorted(tool_names) == sorted(expected_tools)
+
+
+@pytest.mark.asyncio
+async def test_create_agent_require_approval_for_memory_edits(server: SyncServer, default_user):
+    server.tool_manager.upsert_base_tools(actor=default_user)
+
+    memory_blocks = [CreateBlock(label="human", value="TestUser"), CreateBlock(label="persona", value="I am a test assistant")]
+
+    created_agent = await server.agent_manager.create_agent_async(
+        CreateAgent(
+            name="test_memory_approval_agent",
+            system="test system",
+            memory_blocks=memory_blocks,
+            agent_type="memgpt_agent",
+            llm_config=LLMConfig.default_config("gpt-4o-mini"),
+            embedding_config=EmbeddingConfig.default_config(provider="openai"),
+            include_base_tools=True,
+            include_base_tool_rules=False,
+            require_approval_for_memory_edits=True,
+        ),
+        actor=default_user,
+    )
+
+    approval_tool_names = {rule.tool_name for rule in created_agent.tool_rules if rule.type == "requires_approval"}
+    attached_memory_write_tools = {tool.name for tool in created_agent.tools} & set(MEMORY_WRITE_TOOLS)
+
+    assert attached_memory_write_tools
+    assert approval_tool_names == attached_memory_write_tools
+    assert "conversation_search" not in approval_tool_names
+    assert "archival_memory_search" not in approval_tool_names
+
+
+@pytest.mark.asyncio
+async def test_create_agent_memory_approval_deduplicates_explicit_rule(server: SyncServer, default_user):
+    server.tool_manager.upsert_base_tools(actor=default_user)
+
+    memory_blocks = [CreateBlock(label="human", value="TestUser"), CreateBlock(label="persona", value="I am a test assistant")]
+
+    created_agent = await server.agent_manager.create_agent_async(
+        CreateAgent(
+            name="test_memory_approval_dedup_agent",
+            system="test system",
+            memory_blocks=memory_blocks,
+            agent_type="memgpt_agent",
+            llm_config=LLMConfig.default_config("gpt-4o-mini"),
+            embedding_config=EmbeddingConfig.default_config(provider="openai"),
+            include_base_tools=True,
+            include_base_tool_rules=False,
+            require_approval_for_memory_edits=True,
+            tool_rules=[RequiresApprovalToolRule(tool_name="core_memory_append")],
+        ),
+        actor=default_user,
+    )
+
+    approval_tool_names = [rule.tool_name for rule in created_agent.tool_rules if rule.type == "requires_approval"]
+
+    assert approval_tool_names.count("core_memory_append") == 1
 
 
 @pytest.mark.asyncio
